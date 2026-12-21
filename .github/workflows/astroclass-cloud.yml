@@ -101,7 +101,7 @@ jobs:
         set -euo pipefail
         gcloud storage cat "gs://$MODEL_BUCKET/versions/$VERSION/metadata.json" > /tmp/model-meta.json
         python3 -c 'import json; assert json.load(open("/tmp/model-meta.json"))["fixture_only"] is False'
-        helm upgrade --install astroclass helm -n astroclass --create-namespace --set-string image.repository="${IMAGE%:*}" --set-string image.tag="$GITHUB_SHA" --set-string modelVersion="$VERSION" --set-string projectId="$PROJECT_ID" --set-string modelBucket="$MODEL_BUCKET" --wait --timeout 8m --atomic
+        helm upgrade --install astroclass helm -n astroclass --set-string image.repository="${IMAGE%:*}" --set-string image.tag="$GITHUB_SHA" --set-string modelVersion="$VERSION" --set-string projectId="$PROJECT_ID" --set-string modelBucket="$MODEL_BUCKET" --wait --timeout 8m --atomic
         kubectl -n astroclass get deploy,pods,svc -o wide
     - name: Benchmark deployed image
       if: inputs.operation == 'benchmark'
