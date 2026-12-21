@@ -1,0 +1,31 @@
+name: AstroClass CI
+on:
+  push:
+    paths: ["ztf_astroclass/**", ".github/workflows/astroclass-*.yml"]
+  pull_request:
+    paths: ["ztf_astroclass/**", ".github/workflows/astroclass-*.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ztf_astroclass
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+        cache: pip
+        cache-dependency-path: ztf_astroclass/requirements.txt
+    - run: pip install -r requirements.txt
+    - run: python -m unittest discover -s tests
+    - run: docker build -t astroclass:${{ github.sha }} .
+    - uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: "1.10.5"
+    - run: terraform -chdir=infra init -backend=false -input=false && terraform -chdir=infra validate
+    - uses: azure/setup-helm@v4
+    - run: helm lint helm --set image.repository=astroclass --set-string image.tag=ci --set-string modelVersion=v20260101_000001 --set-string projectId=ci-project --set-string modelBucket=ci-project-astroclass

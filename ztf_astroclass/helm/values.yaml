@@ -1,0 +1,15 @@
+replicaCount: 1
+image:
+  repository: ""
+  tag: ""
+modelVersion: ""
+projectId: ""
+modelBucket: ""
+database: astroclass
+resources:
+  requests:
+    cpu: 200m
+    memory: 384Mi
+  limits:
+    cpu: 700m
+    memory: 768Mi

@@ -1,0 +1,116 @@
+name: AstroClass GCP lifecycle
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "start = create cluster; train = model version; deploy = inference; benchmark = 12 scenarios; stop = destroy cluster only"
+        required: true
+        type: choice
+        options: [start, train, deploy, benchmark, stop]
+      version:
+        description: "Model version for train/deploy; vYYYYMMDD_HHMMSS"
+        type: string
+      previous:
+        description: "Prior model version (optional, train only)"
+        type: string
+      data_uri:
+        description: "gs://PROJECT-ztf-astroclass/datasets/ztf_raw.csv (train only)"
+        type: string
+      trees:
+        description: "Number of trees (train only)"
+        default: "500"
+        type: string
+      leaf:
+        description: "Minimum leaf samples (train only)"
+        default: "2"
+        type: string
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: astroclass-cloud
+  cancel-in-progress: false
+jobs:
+  cloud:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: astroclass-production
+    env:
+      OPERATION: ${{ inputs.operation }}
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+      ZONE: ${{ vars.GCP_ZONE || 'us-central1-a' }}
+      VERSION: ${{ inputs.version }}
+      PREVIOUS: ${{ inputs.previous }}
+      DATA_URI: ${{ inputs.data_uri }}
+      TREES: ${{ inputs.trees }}
+      LEAF: ${{ inputs.leaf }}
+    defaults:
+      run:
+        working-directory: ztf_astroclass
+    steps:
+    - uses: actions/checkout@v4
+    - name: Check inputs
+      shell: bash
+      run: |
+        set -euo pipefail
+        : "${PROJECT_ID:?Configure GCP_PROJECT_ID}"
+        if [[ "$OPERATION" == train || "$OPERATION" == deploy ]];then
+          [[ "$VERSION" =~ ^v[0-9]{8}_[0-9]{6}(_[0-9]{6})?$ ]]
+        fi
+        echo "MODEL_BUCKET=$PROJECT_ID-ztf-astroclass" >> "$GITHUB_ENV"
+        echo "IMAGE=$REGION-docker.pkg.dev/$PROJECT_ID/ztf-astroclass/api:$GITHUB_SHA" >> "$GITHUB_ENV"
+    - uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+        service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+    - uses: google-github-actions/setup-gcloud@v2
+    - uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: "1.10.5"
+    - name: Provision or stop
+      if: inputs.operation == 'start' || inputs.operation == 'stop'
+      run: |
+        set -euo pipefail
+        ENABLE=true; [[ "$OPERATION" == stop ]] && ENABLE=false
+        terraform -chdir=infra init -input=false -backend-config="bucket=$PROJECT_ID-tfstate"
+        terraform -chdir=infra plan -input=false -out=tfplan -var="project_id=$PROJECT_ID" -var="region=$REGION" -var="zone=$ZONE" -var="enable_cluster=$ENABLE"
+        terraform -chdir=infra apply -input=false tfplan
+    - name: Test and publish exact commit image
+      if: inputs.operation == 'train' || inputs.operation == 'deploy'
+      run: |
+        set -euo pipefail
+        docker build -t "$IMAGE" .
+        docker run --rm -v "$PWD/tests:/srv/tests:ro" -e PYTHONPATH=/srv "$IMAGE" python -m unittest discover -s tests
+        gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+        docker push "$IMAGE"
+    - uses: google-github-actions/get-gke-credentials@v2
+      if: inputs.operation == 'train' || inputs.operation == 'deploy' || inputs.operation == 'benchmark'
+      with:
+        cluster_name: astroclass-gke
+        location: ${{ env.ZONE }}
+        project_id: ${{ env.PROJECT_ID }}
+    - name: Train version
+      if: inputs.operation == 'train'
+      run: ./scripts/train-k8s.sh
+    - uses: azure/setup-helm@v4
+      if: inputs.operation == 'deploy'
+    - name: Deploy approved model version
+      if: inputs.operation == 'deploy'
+      run: |
+        set -euo pipefail
+        gcloud storage cat "gs://$MODEL_BUCKET/versions/$VERSION/metadata.json" > /tmp/model-meta.json
+        python3 -c 'import json; assert json.load(open("/tmp/model-meta.json"))["fixture_only"] is False'
+        helm upgrade --install astroclass helm -n astroclass --create-namespace --set-string image.repository="${IMAGE%:*}" --set-string image.tag="$GITHUB_SHA" --set-string modelVersion="$VERSION" --set-string projectId="$PROJECT_ID" --set-string modelBucket="$MODEL_BUCKET" --wait --timeout 8m --atomic
+        kubectl -n astroclass get deploy,pods,svc -o wide
+    - name: Benchmark deployed image
+      if: inputs.operation == 'benchmark'
+      run: |
+        set -euo pipefail
+        export IMAGE=$(kubectl -n astroclass get deployment astroclass -o jsonpath='{.spec.template.spec.containers[0].image}')
+        ./scripts/load-matrix.sh
+    - uses: actions/upload-artifact@v4
+      if: always() && inputs.operation == 'benchmark'
+      with:
+        name: astroclass-load-results
+        path: ztf_astroclass/results/
