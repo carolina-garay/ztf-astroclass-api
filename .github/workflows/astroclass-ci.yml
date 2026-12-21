@@ -25,7 +25,7 @@ jobs:
     - run: docker build -t astroclass:${{ github.sha }} .
     - uses: hashicorp/setup-terraform@v3
       with:
-        terraform_version: "1.10.5"
+        terraform_version: "1.17.3"
     - run: terraform -chdir=infra init -backend=false -input=false && terraform -chdir=infra validate
     - uses: azure/setup-helm@v4
     - run: helm lint helm --set image.repository=astroclass --set-string image.tag=ci --set-string modelVersion=v20260101_000001 --set-string projectId=ci-project --set-string modelBucket=ci-project-astroclass

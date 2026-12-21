@@ -19,3 +19,6 @@ dist/
 gha-creds-*.json
 *.pem
 *.key
+
+# Terraform provider lock
+!infra/.terraform.lock.hcl

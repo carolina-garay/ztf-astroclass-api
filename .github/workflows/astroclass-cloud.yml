@@ -67,7 +67,7 @@ jobs:
     - uses: google-github-actions/setup-gcloud@v2
     - uses: hashicorp/setup-terraform@v3
       with:
-        terraform_version: "1.10.5"
+        terraform_version: "1.17.3"
     - name: Provision or stop
       if: inputs.operation == 'start' || inputs.operation == 'stop'
       run: |
