@@ -22,3 +22,6 @@ gha-creds-*.json
 
 # Terraform provider lock
 !infra/.terraform.lock.hcl
+
+# Saved Terraform plans
+infra/tfplan*

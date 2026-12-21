@@ -4,7 +4,7 @@
 
 Servicio de clasificación ROT/ECL para variables periódicas ZTF. Extensión del Trabajo Práctico 1 (Random Forest y FFNN) y del template [infra-cloud-template](https://github.com/dpetrocelli/infra-cloud-template). Esta carpeta y los workflows `astroclass-*.yml` se agregan al repositorio generado desde la plantilla sin modificar los ejercicios de la cursada.
 
-**Estado:** código y pruebas locales de software; la descarga del catálogo, evaluación científica nueva, CI, Terraform, GKE y benchmark real deben ejecutarse en la cuenta de la autora. Los datos de fixture no se publican ni se usan como resultado científico.
+**Estado:** implementación, entrenamiento, evaluación, publicación de imágenes Docker, despliegue en GKE y pruebas de rendimiento completados satisfactoriamente. El clúster fue eliminado al finalizar los experimentos para controlar los costos.
 
 ## Caso científico
 
@@ -60,7 +60,7 @@ curl -s http://127.0.0.1:8081/metrics
 
 Respuesta: `request_id` (UUID), `model_version`, `classification` ROT/ECL, `probabilities` ROT y ECL que suman 1, `inference_ms`. Error 422 si falta cobertura, campo inválido o desconocido; 503 si falla persistencia; 500 si falla inferencia. Los valores ausentes son null, no cero; mínimo cinco no nulos. La latencia del histograma incluye registro en DB; la latencia en respuesta es de inferencia y preparación. Firestore registra timestamp UTC, estado, latencia previa al registro, pod, entrada válida, resultado y versión. Las métricas se exponen por pod.
 
-## Arquitectura planificada
+## Arquitectura del servicio
 
 ```mermaid
 flowchart LR
@@ -116,3 +116,40 @@ kubectl -n astroclass port-forward svc/astroclass 8081:8081
 - Sesgo observacional, etiquetas imperfectas, cobertura pequeña y ausencia de validación externa. No detectar objetos arbitrarios: la API presupone variables periódicas de las poblaciones entrenadas.
 - Seguridad: no acceso público por defecto, sin claves de servicio, privilegios separados. Para producción abierta faltan autenticación/autorización de clientes, rate limiting, TLS, gestión de incidentes, alertas y SLO.
 - Costos: GKE, Firestore, almacenamiento y Artifact Registry generan gastos. La alerta de presupuesto no fija un límite de gasto. Los datos de benchmarking contabilizan escrituras; revisar consumo. No operar la infraestructura por fuera de un presupuesto autorizado.
+
+## Resultados experimentales obtenidos
+
+Proyecto GCP: `unlu-ia-garay`.
+
+- 626 objetos astronómicos reales del catálogo ZTF.
+- Dos versiones de Random Forest: 500 y 100 árboles.
+- Accuracy test: 90,45 % en ambas versiones.
+- Modelo seleccionado: `v20261221_000732`.
+- Despliegue efectivo en GKE con dos nodos e2-standard-2.
+- Doce escenarios de carga: 1, 3 y 5 réplicas,
+  con 1, 2, 5 y 10 clientes concurrentes.
+- 14.329 peticiones exitosas y cero errores HTTP.
+- Throughput máximo observado: 69,60 peticiones/s.
+- Reducción de latencia media: 65,9 % al pasar
+  de una a cinco réplicas con diez clientes.
+
+El entrenamiento y aprovisionamiento se realizaron localmente.
+La publicación de imágenes, el despliegue y las pruebas de carga
+se ejecutaron mediante GitHub Actions con autenticación OIDC.
+
+El flujo de entrenamiento en Kubernetes está implementado,
+pero no fue ejecutado en esta experiencia. Requiere revisar
+los permisos de creación del namespace.
+
+No se obtuvieron mediciones de CPU y memoria durante el benchmark
+debido a restricciones de acceso a la API de métricas.
+
+### Evidencias de ejecución
+
+- [Integración continua](https://github.com/carolina-garay/ztf-astroclass-api/actions/runs/50716093520)
+- [Publicación Docker](https://github.com/carolina-garay/ztf-astroclass-api/actions/runs/50716725933)
+- [Despliegue GKE](https://github.com/carolina-garay/ztf-astroclass-api/actions/runs/50719975109)
+- [Benchmark](https://github.com/carolina-garay/ztf-astroclass-api/actions/runs/50721921694)
+
+El clúster GKE fue eliminado mediante Terraform, conservando
+los datos, modelos, Firestore y Artifact Registry.
