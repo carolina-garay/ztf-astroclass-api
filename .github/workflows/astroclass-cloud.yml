@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: "start = create cluster; train = model version; deploy = inference; benchmark = 12 scenarios; stop = destroy cluster only"
+        description: "publish = build and push image; start = create cluster; train = model version; deploy = inference; benchmark = 12 scenarios; stop = destroy cluster only"
         required: true
         type: choice
-        options: [start, train, deploy, benchmark, stop]
+        options: [publish, start, train, deploy, benchmark, stop]
       version:
         description: "Model version for train/deploy; vYYYYMMDD_HHMMSS"
         type: string
@@ -77,7 +77,7 @@ jobs:
         terraform -chdir=infra plan -input=false -out=tfplan -var="project_id=$PROJECT_ID" -var="region=$REGION" -var="zone=$ZONE" -var="enable_cluster=$ENABLE"
         terraform -chdir=infra apply -input=false tfplan
     - name: Test and publish exact commit image
-      if: inputs.operation == 'train' || inputs.operation == 'deploy'
+      if: inputs.operation == 'publish' || inputs.operation == 'train' || inputs.operation == 'deploy'
       run: |
         set -euo pipefail
         docker build -t "$IMAGE" .
